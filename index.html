@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Merlin Touchless Interface</title>
+<style>
+  :root {
+    color-scheme: only light;
+    --bg:#0e1014; --panel:#171b22; --line:#262d38; --ink:#eef1f5;
+    --muted:#8b94a3; --faint:#586273; --accent:#7c8cff; --accent2:#54e0c8;
+    --warn:#e8b04a; --bad:#e8645d; --good:#6ad77f;
+  }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html, body { height:100%; overflow:hidden; background:var(--bg); }
+  body { font-family:"Helvetica Neue",Helvetica,Arial,sans-serif; color:var(--ink); -webkit-font-smoothing:antialiased; }
+  button { font-family:inherit; }
+  #webgazerVideoContainer { opacity:0 !important; pointer-events:none !important; }
+
+  .masthead { position:fixed; top:0; left:0; z-index:60; padding:22px 28px; pointer-events:none; }
+  .wordmark { font-size:12px; letter-spacing:0.42em; text-transform:uppercase; font-weight:700; color:var(--accent); }
+  .sub { margin-top:7px; font-size:10px; letter-spacing:0.2em; text-transform:uppercase; color:var(--faint); }
+
+  /* gate */
+  .gate { position:fixed; inset:0; z-index:80; display:flex; align-items:center; justify-content:center; padding:32px; background:var(--bg); }
+  .card { max-width:560px; width:100%; background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:42px; }
+  .card h1 { font-size:24px; font-weight:600; margin-bottom:14px; letter-spacing:-0.01em; }
+  .card .lede { font-size:14px; line-height:1.65; color:var(--muted); }
+  .card .lede + .lede { margin-top:13px; }
+  .steps-explain { margin-top:22px; display:flex; flex-direction:column; gap:11px; }
+  .se { display:flex; gap:12px; align-items:baseline; font-size:13px; color:var(--muted); }
+  .se .n { font-size:10px; font-weight:700; letter-spacing:0.1em; color:var(--accent); min-width:54px; text-transform:uppercase; }
+  .privacy { margin-top:22px; padding:15px 18px; border-left:2px solid var(--accent2); background:rgba(84,224,200,0.05); border-radius:0 4px 4px 0; }
+  .privacy p { font-size:12.5px; line-height:1.6; color:var(--muted); }
+  .cta { margin-top:26px; display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+  .btn { font-size:11px; letter-spacing:0.14em; text-transform:uppercase; font-weight:600; color:var(--bg); background:var(--accent); border:none; border-radius:5px; padding:14px 26px; cursor:pointer; }
+  .btn:disabled { opacity:0.4; cursor:not-allowed; }
+  .btn.ghost { background:none; color:var(--muted); border:1px solid var(--line); }
+  .loadnote { margin-top:16px; font-size:11px; color:var(--faint); min-height:15px; line-height:1.5; }
+
+  /* calibration reuse */
+  #calibLayer { position:fixed; inset:0; z-index:70; display:none; }
+  #calibLayer.on { display:block; }
+  .cal-dot { position:absolute; width:30px; height:30px; transform:translate(-50%,-50%); cursor:pointer; }
+  .cal-dot .ring { position:absolute; inset:0; border-radius:50%; border:2px solid var(--accent); opacity:0.55; }
+  .cal-dot .fill { position:absolute; inset:5px; border-radius:50%; background:var(--accent); transform:scale(var(--fill,0)); transition:transform .12s; }
+  .cal-dot.done .fill { transform:scale(1); background:#4954b8; } .cal-dot.done .ring { opacity:0.2; }
+  .cal-msg { position:fixed; top:50%; left:50%; transform:translate(-50%,-50%); text-align:center; z-index:71; pointer-events:none; max-width:400px; }
+  .cal-msg h2 { font-size:18px; font-weight:500; margin-bottom:8px; }
+  .cal-msg p { font-size:13px; color:var(--muted); line-height:1.5; }
+  .cal-foot { position:fixed; bottom:22px; right:28px; z-index:71; text-align:right; font-size:11px; letter-spacing:0.1em; color:var(--faint); line-height:1.9; font-variant-numeric:tabular-nums; }
+  .cal-foot b { color:var(--accent); }
+
+  /* main interface */
+  .stage { position:fixed; inset:0; display:none; }
+  .stage.on { display:block; }
+  .grid-bg { position:absolute; inset:0; background-image:linear-gradient(var(--line) 1px,transparent 1px),linear-gradient(90deg,var(--line) 1px,transparent 1px); background-size:90px 90px; opacity:0.15; }
+  .buttons { position:absolute; inset:0; display:grid; grid-template-columns:1fr 1fr; grid-template-rows:1fr 1fr; gap:28px; padding:96px 56px 120px; }
+  .tile {
+    border:2px solid var(--line); border-radius:14px; background:var(--panel);
+    display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px;
+    transition:border-color .15s, background .15s, transform .08s; position:relative; overflow:hidden;
+  }
+  .tile .glyph { font-size:54px; line-height:1; color:var(--muted); transition:color .2s, transform .2s; }
+  .tile .label { font-size:15px; letter-spacing:0.06em; text-transform:uppercase; color:var(--faint); font-weight:600; transition:color .2s; }
+  .tile .count { position:absolute; top:14px; right:18px; font-size:12px; color:var(--faint); font-variant-numeric:tabular-nums; }
+  /* hover: unmistakable focus, glow, lift, brighten contents */
+  .tile.hover {
+    border-color:var(--accent); background:#1d2230;
+    box-shadow:0 0 0 1px var(--accent), 0 0 36px rgba(124,140,255,0.35), inset 0 0 30px rgba(124,140,255,0.08);
+    transform:translateY(-3px) scale(1.015);
+  }
+  .tile.hover .glyph { color:var(--accent); transform:scale(1.06); }
+  .tile.hover .label { color:var(--ink); }
+  /* "ready to click" hint pulse on the hovered tile (pinch will register here) */
+  .tile.hover::before {
+    content:"pinch to select"; position:absolute; bottom:12px; left:50%; transform:translateX(-50%);
+    font-size:9px; letter-spacing:0.16em; text-transform:uppercase; color:var(--accent2); opacity:0.75;
+  }
+  .tile.arming::after {
+    content:""; position:absolute; left:0; bottom:0; height:4px; background:var(--accent2);
+    width:var(--arm,0%); transition:width .05s linear;
+  }
+  .tile.clicked { animation:pop .4s cubic-bezier(.2,.8,.3,1); border-color:var(--accent2); }
+  @keyframes pop { 0%{transform:scale(1.015) translateY(-3px);} 35%{transform:scale(0.96) translateY(0); background:#26334a;} 100%{transform:scale(1.015) translateY(-3px);} }
+  .tile .ripple { position:absolute; left:50%; top:50%; width:10px; height:10px; border-radius:50%; background:var(--accent2); transform:translate(-50%,-50%) scale(0); opacity:0.6; pointer-events:none; }
+  @keyframes ripple { to { transform:translate(-50%,-50%) scale(28); opacity:0; } }
+  .tile .ripple.go { animation:ripple .55s ease-out forwards; }
+
+  /* cursor */
+  #cursor {
+    position:fixed; z-index:75; width:64px; height:64px; transform:translate(-50%,-50%);
+    pointer-events:none; will-change:left,top; transition:left .06s linear, top .06s linear;
+  }
+  #cursor .ring { position:absolute; inset:0; border-radius:50%; border:3px solid var(--accent); opacity:0.9; box-shadow:0 0 24px rgba(124,140,255,0.5); transition:border-color .15s, transform .12s, opacity .2s; }
+  #cursor .dot { position:absolute; inset:24px; border-radius:50%; background:var(--accent2); transition:inset .15s, background .15s; }
+  /* over a target: cursor tightens and brightens to signal "you can click here" */
+  #cursor.ready .ring { border-color:var(--accent2); box-shadow:0 0 30px rgba(124,140,255,0.7); transform:scale(0.9); }
+  #cursor.ready .dot { inset:20px; }
+  #cursor.tapping .ring { border-color:var(--good); transform:scale(0.72); }
+  #cursor.lost .ring { border-color:var(--bad); opacity:0.4; }
+  #cursor.lost .dot { background:var(--bad); }
+
+  /* hud */
+  .hud { position:fixed; bottom:0; left:0; right:0; z-index:60; display:flex; justify-content:center; gap:26px; padding:18px; pointer-events:none; }
+  .hud .stat { font-size:11px; letter-spacing:0.1em; color:var(--muted); text-transform:uppercase; font-variant-numeric:tabular-nums; }
+  .hud .stat b { color:var(--accent); }
+  .hud .stat.on b { color:var(--good); }
+  .campill { position:fixed; bottom:20px; right:24px; z-index:62; width:150px; border:1px solid var(--line); border-radius:6px; overflow:hidden; background:#000; display:none; }
+  .campill.on { display:block; }
+  .campill .mirror { width:100%; display:block; transform:scaleX(-1); }
+  .controls { position:fixed; top:20px; right:28px; z-index:62; display:flex; gap:10px; }
+  .mini { font-size:10px; letter-spacing:0.12em; text-transform:uppercase; color:var(--muted); background:rgba(23,27,34,0.7); border:1px solid var(--line); padding:8px 12px; border-radius:4px; cursor:pointer; }
+
+  @media (max-width:640px){ .card{padding:28px;} .buttons{padding:80px 24px 110px; gap:16px;} .tile .glyph{font-size:40px;} }
+</style>
+</head>
+<body>
+
+<div class="masthead"><div class="wordmark">Merlin</div><div class="sub">Touchless Interface</div></div>
+
+<!-- GATE -->
+<div class="gate" id="gate">
+  <div class="card">
+    <h1>Control the screen with your eyes and your hand.</h1>
+    <p class="lede">Move the cursor by looking where you want and pointing with your index finger. Tap your finger down in the air to click whatever the cursor is over.</p>
+    <div class="steps-explain">
+      <div class="se"><span class="n">Look</span><span>Your gaze sets the cursor's rough area.</span></div>
+      <div class="se"><span class="n">Point</span><span>Your index finger steers it precisely.</span></div>
+      <div class="se"><span class="n">Tap</span><span>Flick your fingertip down to click. Or rest the cursor on a tile to arm it.</span></div>
+    </div>
+    <div class="privacy"><p>Camera is read in this browser only. Gaze and hand are computed on your machine; no video leaves the page.</p></div>
+    <div class="cta"><button class="btn" id="startBtn">Enable camera &amp; begin</button></div>
+    <div class="loadnote" id="loadnote"></div>
+  </div>
+</div>
+
+<!-- CALIBRATION -->
+<div id="calibLayer"></div>
+<div class="cal-msg" id="calMsg" style="display:none">
+  <h2>Quick gaze calibration</h2>
+  <p>Look at each dot and click it a few times, eyes on the dot. This only takes a moment.</p>
+</div>
+<div class="cal-foot" id="calFoot" style="display:none">POINTS <b id="calCount">0</b> / 9 &nbsp;·&nbsp; GAZE <b id="calGaze">…</b></div>
+
+<!-- MAIN -->
+<div class="stage" id="stage">
+  <div class="grid-bg"></div>
+  <div class="buttons" id="buttons">
+    <div class="tile" data-id="play"><div class="count" id="c-play">0</div><div class="glyph">▶</div><div class="label">Play</div></div>
+    <div class="tile" data-id="search"><div class="count" id="c-search">0</div><div class="glyph">⌕</div><div class="label">Search</div></div>
+    <div class="tile" data-id="favorite"><div class="count" id="c-favorite">0</div><div class="glyph">★</div><div class="label">Favorite</div></div>
+    <div class="tile" data-id="settings"><div class="count" id="c-settings">0</div><div class="glyph">⚙</div><div class="label">Settings</div></div>
+  </div>
+  <div class="controls">
+    <button class="mini" id="modeBtn">Click mode: PINCH</button>
+    <button class="mini" id="recalBtn">Recalibrate</button>
+  </div>
+  <div class="hud">
+    <div class="stat" id="s-gaze">GAZE <b>—</b></div>
+    <div class="stat" id="s-hand">HAND <b>—</b></div>
+    <div class="stat" id="s-tap">LAST TAP <b>none</b></div>
+  </div>
+</div>
+
+<div class="campill" id="campill"><div id="camMount"></div></div>
+<video id="handVideo" autoplay playsinline muted style="display:none"></video>
+<div id="cursor" style="display:none"><div class="ring"></div><div class="dot"></div></div>
+
+<script src="https://cdn.jsdelivr.net/npm/webgazer@3.3.0/dist/webgazer.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-core@4.17.0/dist/tf-core.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-converter@4.17.0/dist/tf-converter.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-backend-webgl@4.17.0/dist/tf-backend-webgl.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1646424915/hands.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/hand-pose-detection@2.0.1/dist/hand-pose-detection.min.js"></script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+
+// ---------- shared state ----------
+let gaze = null;            // {x,y} from WebGazer
+let handPoint = null;       // {x,y} index fingertip in screen px
+let handPresent = false;
+let detector = null;
+let tapMode = 'pinch';      // 'pinch' | 'dwell'
+
+// fused cursor position (smoothed)
+let cx = innerWidth/2, cy = innerHeight/2;
+
+// ---------- boot ----------
+$('startBtn').addEventListener('click', async ()=>{
+  $('startBtn').disabled = true;
+  const note = $('loadnote');
+  const okOrigin = location.protocol==='https:' || location.hostname==='localhost' || location.hostname==='127.0.0.1';
+  if(typeof webgazer==='undefined'){ note.textContent='Gaze engine failed to load. Check connection and reload.'; $('startBtn').disabled=false; return; }
+  if(!okOrigin){ note.textContent='Open this over http, not as a file (run "python3 -m http.server" and visit http://localhost:8000).'; $('startBtn').disabled=false; return; }
+  try {
+    note.textContent='starting camera & gaze…';
+    webgazer.saveDataAcrossSessions(false);
+    webgazer.params.showVideoPreview = true;
+    webgazer.setRegression('ridge').setTracker('TFFacemesh');
+    webgazer.setGazeListener((d)=>{ if(d && typeof d.x==='number' && !Number.isNaN(d.x)) gaze={x:d.x,y:d.y}; });
+    webgazer.showVideo(true).showFaceOverlay(false).showFaceFeedbackBox(false).showPredictionPoints(false);
+    await webgazer.begin();
+    setTimeout(mountPreview, 700);
+
+    note.textContent='loading hand model…';
+    await tf.setBackend('webgl');
+    detector = await handPoseDetection.createDetector(
+      handPoseDetection.SupportedModels.MediaPipeHands,
+      { runtime:'mediapipe', modelType:'lite', maxHands:1,
+        solutionPath:'https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1646424915' }
+    );
+
+    // Give MediaPipe its OWN clean, unmirrored video stream (separate element,
+    // same camera). Reusing webgazer's mirrored element left the hand model blind.
+    note.textContent='starting hand camera…';
+    try {
+      const handStream = await navigator.mediaDevices.getUserMedia({ video:{ facingMode:'user', width:640, height:480 } });
+      const hv = $('handVideo');
+      hv.srcObject = handStream;
+      await new Promise(r=>{ hv.onloadedmetadata = ()=>{ hv.play().then(r).catch(r); }; });
+    } catch(e){ console.warn('separate hand stream failed, will fall back to webgazer video', e); }
+
+    // go to calibration
+    $('gate').style.display='none';
+    startCalibration();
+    handLoop();
+  } catch(err){
+    console.error(err);
+    note.textContent='Camera or model unavailable. Grant permission, close other camera apps, reload.';
+    $('startBtn').disabled=false;
+  }
+});
+
+function mountPreview(){
+  const v=$('webgazerVideoFeed');
+  if(v){ v.classList.add('mirror'); v.style.width='100%'; $('camMount').appendChild(v); }
+}
+
+// ---------- calibration (click-only, reused approach) ----------
+const CAL=[[12,12],[50,12],[88,12],[12,50],[50,50],[88,50],[12,88],[50,88],[88,88]];
+const CLICKS=4; let calState=[];
+function startCalibration(){
+  $('calibLayer').classList.add('on');
+  $('calMsg').style.display='block'; $('calFoot').style.display='block';
+  $('campill').classList.add('on');
+  const layer=$('calibLayer'); layer.innerHTML=''; calState=CAL.map(()=>0);
+  CAL.forEach((pos,i)=>{
+    const dot=document.createElement('div'); dot.className='cal-dot';
+    dot.style.left=pos[0]+'%'; dot.style.top=pos[1]+'%';
+    dot.innerHTML='<div class="ring"></div><div class="fill"></div>';
+    dot.addEventListener('click',()=>{
+      if(calState[i]>=CLICKS) return;
+      calState[i]++; dot.style.setProperty('--fill', calState[i]/CLICKS);
+      try { webgazer.recordScreenPosition((pos[0]/100)*innerWidth,(pos[1]/100)*innerHeight,'click'); } catch(e){}
+      if(calState[i]>=CLICKS){ dot.classList.add('done'); checkCalDone(); }
+    });
+    layer.appendChild(dot);
+  });
+}
+function checkCalDone(){
+  const done=calState.filter(c=>c>=CLICKS).length;
+  $('calCount').textContent=done;
+  if(done===CAL.length){
+    $('calMsg').querySelector('h2').textContent='Checking tracking…';
+    $('calMsg').querySelector('p').textContent='Hold still for a moment.';
+    setTimeout(qualityGateThenEnter, 500);
+  }
+}
+// confirm gaze is actually producing predictions before dropping into the interface
+function qualityGateThenEnter(){
+  let hits=0, checks=0;
+  const t=setInterval(()=>{
+    checks++;
+    if(gaze) hits++;
+    if(checks>=12){
+      clearInterval(t);
+      if(hits>=4){ enterInterface(); }
+      else {
+        // tracking did not take, tell the user plainly, offer to recalibrate
+        $('calMsg').querySelector('h2').textContent='Tracking didn\u2019t lock in';
+        $('calMsg').querySelector('p').innerHTML='The gaze signal isn\u2019t coming through. Improve your lighting (face a window or lamp), sit at arm\u2019s length, and the calibration will restart in a moment.';
+        setTimeout(()=>{ $('calMsg').querySelector('h2').textContent='Quick gaze calibration'; $('calMsg').querySelector('p').textContent='Look at each dot and click it a few times, eyes on the dot.'; startCalibration(); }, 3200);
+      }
+    }
+  },200);
+}
+setInterval(()=>{
+  if(!$('calibLayer').classList.contains('on')) return;
+  $('calGaze').textContent = gaze ? `${Math.round(gaze.x)},${Math.round(gaze.y)}` : 'none';
+},200);
+
+function enterInterface(){
+  $('calibLayer').classList.remove('on');
+  $('calMsg').style.display='none'; $('calFoot').style.display='none';
+  $('stage').classList.add('on');
+  $('cursor').style.display='block';
+  bindTiles();
+  cursorLoop();
+}
+
+// ---------- hand tracking loop (MediaPipe) ----------
+// Prefer the dedicated unmirrored hand video; fall back to webgazer's if it failed.
+const video = () => {
+  const hv = $('handVideo');
+  if(hv && hv.readyState>=2 && hv.videoWidth>0) return { el:hv, mirrored:false };
+  const wv = $('webgazerVideoFeed');
+  if(wv && wv.readyState>=2) return { el:wv, mirrored:true };
+  return null;
+};
+let tipHistory = []; // kept for compatibility; pinch is primary now
+async function handLoop(){
+  const src = video();
+  if(detector && src){
+    let hands=[];
+    try { hands = await detector.estimateHands(src.el, {flipHorizontal:false}); } catch(e){}
+    if(hands.length){
+      handSeenFrames++;
+      handPresent = true;
+      const kp = hands[0].keypoints;
+      const tip = kp[8];   // index fingertip
+      const thumb = kp[4]; // thumb tip
+      const vw = src.el.videoWidth||640, vh = src.el.videoHeight||480;
+      // fingertip position is NOT used for the cursor anymore, gaze owns movement.
+      // We only use thumb+index for the pinch click.
+      // PINCH: absolute thumb-index distance normalized by video width (the v2 approach that felt right)
+      const pinchDist = Math.hypot(tip.x-thumb.x, tip.y-thumb.y) / vw;
+      detectPinch(pinchDist);
+    } else {
+      handPresent = false; handPoint = null; pinchActive = false; lastPinchDist = null; handSeenFrames = 0;
+    }
+  }
+  requestAnimationFrame(handLoop);
+}
+
+// pinch click: fires once when fingers close, re-arms when they open
+let pinchActive = false;
+let lastPinchFire = 0;
+let handSeenFrames = 0;   // require the hand to be stably present before any click can fire
+function detectPinch(dist){
+  lastPinchDist = dist;
+  const CLOSE = 0.06, OPEN = 0.10;   // absolute thumb-index distance (v2 values)
+  const now = performance.now();
+  // guard: ignore clicks until the hand has been present a few frames (kills the
+  // false fire when a hand first enters the frame mid-motion)
+  if(handSeenFrames < 6) return;
+  if(!pinchActive && dist < CLOSE && (now - lastPinchFire) > 450){
+    pinchActive = true; lastPinchFire = now;
+    firePinchAtCursor();
+  } else if(pinchActive && dist > OPEN){
+    pinchActive = false;   // re-arm
+  }
+}
+
+// ---------- cursor fusion + render ----------
+function cursorLoop(){
+  // GAZE owns the cursor entirely. The hand never moves it, it only clicks.
+  // (Hand-as-pointer hurt more than it helped; gaze with this smoothing tracks best.)
+  let targetX, targetY;
+  if(gaze){ targetX = gaze.x; targetY = gaze.y; }
+  else { targetX = cx; targetY = cy; }
+
+  const a = 0.18;   // the smoothing that felt good, keep it
+  cx += (targetX - cx)*a;
+  cy += (targetY - cy)*a;
+  cx = Math.max(0, Math.min(innerWidth, cx));
+  cy = Math.max(0, Math.min(innerHeight, cy));
+
+  const cur = $('cursor');
+  cur.style.left = cx+'px'; cur.style.top = cy+'px';
+  cur.classList.toggle('lost', !gaze);
+
+  updateHover();
+  updateDwell();
+  updateHud();
+  requestAnimationFrame(cursorLoop);
+}
+
+// ---------- tiles, hover, click ----------
+let tiles=[];
+const counts = { play:0, search:0, favorite:0, settings:0 };
+function bindTiles(){ tiles = Array.from(document.querySelectorAll('.tile')); }
+function tileUnderCursor(){
+  for(const t of tiles){
+    const r=t.getBoundingClientRect();
+    if(cx>=r.left && cx<=r.right && cy>=r.top && cy<=r.bottom) return t;
+  }
+  return null;
+}
+let hoverTile=null;
+function updateHover(){
+  const t=tileUnderCursor();
+  if(t!==hoverTile){
+    if(hoverTile){ hoverTile.classList.remove('hover'); hoverTile.classList.remove('arming'); hoverTile.style.setProperty('--arm','0%'); dwellStart=0; }
+    hoverTile=t;
+    if(hoverTile) hoverTile.classList.add('hover');
+  }
+  // cursor reflects whether a click would land on something
+  const cur=$('cursor');
+  cur.classList.toggle('ready', !!hoverTile && !!gaze);
+}
+
+// dwell-to-arm (fallback / alt mode): rest on a tile to click
+let dwellStart=0;
+const DWELL_MS=1100;
+function updateDwell(){
+  if(tapMode!=='dwell'){ if(hoverTile){ hoverTile.classList.remove('arming'); hoverTile.style.setProperty('--arm','0%'); } return; }
+  if(!hoverTile){ dwellStart=0; return; }
+  if(!dwellStart) dwellStart=performance.now();
+  const pct=Math.min(100, (performance.now()-dwellStart)/DWELL_MS*100);
+  hoverTile.classList.add('arming');
+  hoverTile.style.setProperty('--arm', pct+'%');
+  if(pct>=100){ const t=hoverTile; dwellStart=0; t.classList.remove('arming'); t.style.setProperty('--arm','0%'); clickTile(t); }
+}
+
+function firePinchAtCursor(){
+  if(tapMode!=='pinch') return;   // pinch only fires in pinch mode
+  $('cursor').classList.add('tapping');
+  setTimeout(()=>$('cursor').classList.remove('tapping'), 200);
+  const t=tileUnderCursor();
+  if(t) clickTile(t);
+  $('s-tap').querySelector('b').textContent = t ? t.dataset.id : 'missed';
+}
+function clickTile(t){
+  const id=t.dataset.id;
+  counts[id]++; $('c-'+id).textContent=counts[id];
+  t.classList.remove('clicked'); void t.offsetWidth; t.classList.add('clicked');
+  // ripple from center for an unmistakable confirmation
+  const rip=document.createElement('div'); rip.className='ripple';
+  t.appendChild(rip); void rip.offsetWidth; rip.classList.add('go');
+  setTimeout(()=>rip.remove(), 600);
+}
+
+// ---------- hud ----------
+let lastPinchDist = null;
+function updateHud(){
+  const g=$('s-gaze'), h=$('s-hand');
+  g.querySelector('b').textContent = gaze ? 'on' : '—'; g.classList.toggle('on', !!gaze);
+  if(handPresent){
+    h.querySelector('b').textContent = lastPinchDist!=null ? ('pinch '+lastPinchDist.toFixed(2)) : 'tracked';
+    h.classList.add('on');
+  } else {
+    h.querySelector('b').textContent='no hand'; h.classList.remove('on');
+  }
+}
+
+// ---------- controls ----------
+$('modeBtn').addEventListener('click', ()=>{
+  tapMode = tapMode==='pinch' ? 'dwell' : 'pinch';
+  $('modeBtn').textContent = 'Click mode: ' + tapMode.toUpperCase();
+});
+$('recalBtn').addEventListener('click', ()=>{
+  try { webgazer.resume(); webgazer.setRegression('ridge'); } catch(e){}
+  gaze=null;
+  $('stage').classList.remove('on'); $('cursor').style.display='none';
+  startCalibration();
+});
+addEventListener('beforeunload', ()=>{ try{ webgazer.end(); }catch(e){} });
+</script>
+</body>
+</html>
